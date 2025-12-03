@@ -1,0 +1,287 @@
+// Training Souls Backend - Prisma Schema
+// PostgreSQL database for mobile app
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+// ============================================
+// USER & AUTH
+// ============================================
+
+model User {
+  id            String    @id @default(uuid())
+  email         String    @unique
+  emailVerified DateTime?
+  name          String?
+  avatarUrl     String?
+
+  // Dominant soul assignment
+  dominantSoulId String?
+  dominantSoul   Soul?   @relation(name: "DominantSoul", fields: [dominantSoulId], references: [id], onDelete: SetNull)
+
+  // User context (from quiz Q9, Q10)
+  weightCategory String?   // "compact" | "athletic" | "powerful" | "massive"
+  trainingTime   String?   // "morning" | "afternoon" | "evening" | "night"
+  sensitivities  String[]  // ["stim-sensitive", "sleep-priority"]
+
+  // Relations
+  accounts      Account[]
+  sessions      Session[]
+  reviews       Review[]
+  favorites     UserFavorite[]
+  quizResults   QuizResult[]
+  reviewVotes   ReviewVote[]
+  refreshTokens RefreshToken[]
+
+  createdAt     DateTime  @default(now())
+  updatedAt     DateTime  @updatedAt
+
+  @@index([email])
+  @@index([dominantSoulId])
+}
+
+model Account {
+  id                String  @id @default(uuid())
+  userId            String
+  type              String
+  provider          String
+  providerAccountId String
+  refresh_token     String? @db.Text
+  access_token      String? @db.Text
+  expires_at        Int?
+  token_type        String?
+  scope             String?
+  id_token          String? @db.Text
+  session_state     String?
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([provider, providerAccountId])
+  @@index([userId])
+}
+
+model Session {
+  id           String   @id @default(uuid())
+  sessionToken String   @unique
+  userId       String
+  expires      DateTime
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+}
+
+model VerificationToken {
+  identifier String
+  token      String   @unique
+  expires    DateTime
+
+  @@unique([identifier, token])
+}
+
+model RefreshToken {
+  id        String   @id @default(uuid())
+  token     String   @unique
+  userId    String
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  expiresAt DateTime
+  createdAt DateTime @default(now())
+
+  @@index([userId])
+  @@index([token])
+}
+
+model MagicLinkToken {
+  id         String   @id @default(uuid())
+  email      String
+  token      String   @unique
+  expiresAt  DateTime
+  usedAt     DateTime?
+  createdAt  DateTime @default(now())
+
+  @@index([email])
+  @@index([token])
+}
+
+// ============================================
+// TRAINING SOULS
+// ============================================
+
+model Soul {
+  id          String   @id @default(uuid())
+  name        String   @unique // "Gorilla Rage"
+  slug        String   @unique // "gorilla-rage"
+  emoji       String   // "🦍"
+  tagline     String   // "Unstoppable Force"
+  description String   @db.Text
+  traits      String[] // ["explosive", "aggressive", "power-focused"]
+  athleteTypes String[] // ["powerlifters", "sprinters", "strongman"]
+
+  // Dimensions (5D personality model)
+  dimensionIntensity     String // "explosive" | "steady" | "mixed"
+  dimensionDuration      String // "sprint" | "marathon" | "mixed"
+  dimensionFocus         String // "aggressive" | "controlled" | "flow"
+  dimensionEnergyPattern String // "burst" | "sustained" | "balanced"
+  dimensionStimTolerance String // "none" | "low" | "moderate" | "high"
+
+  // Formula Profile
+  caffeineMin    Int    // 250
+  caffeineMax    Int    // 350
+  pumpLevel      String // "light" | "moderate" | "high" | "maximum"
+  strengthFocus  String // "none" | "light" | "moderate" | "heavy"
+  enduranceFocus String // "none" | "light" | "moderate" | "heavy"
+  focusLevel     String // "light" | "moderate" | "high" | "maximum"
+  intensity      Int    // 1-10
+
+  warnings      String[] // Safety considerations
+  displayOrder  Int      @default(0)
+
+  // Relations
+  reviews           Review[]
+  userFavorites     UserFavorite[]
+  quizResults       QuizResult[]
+  dominantForUsers  User[]         @relation("DominantSoul")
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([slug])
+  @@index([displayOrder])
+}
+
+// ============================================
+// QUIZ SYSTEM
+// ============================================
+
+model QuizQuestion {
+  id           String @id @default(uuid())
+  questionId   String @unique // "q1", "q2", etc.
+  text         String @db.Text
+  questionType String // "single-select" | "multi-select"
+  dimension    String // "intensity" | "focus" | "duration" | "energy" | "stimTolerance" | "context"
+  order        Int
+  options      Json   // Array of { id, text, value, dimensionScores }
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([order])
+}
+
+model QuizResult {
+  id              String @id @default(uuid())
+  userId          String
+  user            User   @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  answers         Json   // { q1: "option1", q2: ["option1", "option2"], ... }
+  dimensionScores Json   // { intensity: 85, duration: 60, focus: 70, energy: 90, stimTolerance: 80 }
+
+  matchedSoulId   String
+  matchedSoul     Soul   @relation(fields: [matchedSoulId], references: [id])
+  matchPercentage Int    // 0-100
+
+  allSoulScores   Json   // { "gorilla-rage": 95, "dragon-blood": 82, ... }
+
+  createdAt DateTime @default(now())
+
+  @@index([userId, createdAt])
+  @@index([matchedSoulId])
+}
+
+// ============================================
+// REVIEW SYSTEM
+// ============================================
+
+model Review {
+  id          String @id @default(uuid())
+  userId      String
+  user        User   @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  soulId      String
+  soul        Soul   @relation(fields: [soulId], references: [id])
+
+  productName String // Free text (no product catalog yet)
+  rating      Int    // 1-5 stars
+  text        String @db.Text
+
+  // Engagement metrics
+  upvotes     Int    @default(0)
+  downvotes   Int    @default(0)
+
+  // Moderation
+  status      String @default("approved") // "pending" | "approved" | "flagged" | "removed"
+  flagReason  String?
+
+  votes ReviewVote[]
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([soulId, status, createdAt])
+  @@index([userId, createdAt])
+  @@index([status, createdAt])
+}
+
+model ReviewVote {
+  id       String @id @default(uuid())
+  userId   String
+  user     User   @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  reviewId String
+  review   Review @relation(fields: [reviewId], references: [id], onDelete: Cascade)
+
+  voteType String // "upvote" | "downvote"
+
+  createdAt DateTime @default(now())
+
+  @@unique([userId, reviewId])
+  @@index([reviewId, voteType])
+}
+
+// ============================================
+// USER FAVORITES
+// ============================================
+
+model UserFavorite {
+  id     String @id @default(uuid())
+  userId String
+  user   User   @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  soulId String
+  soul   Soul   @relation(fields: [soulId], references: [id])
+
+  createdAt DateTime @default(now())
+
+  @@unique([userId, soulId])
+  @@index([userId, createdAt])
+}
+
+// ============================================
+// INGREDIENTS DATABASE
+// ============================================
+
+model Ingredient {
+  id              String   @id @default(uuid())
+  name            String   @unique
+  category        String   // "energy" | "pump" | "strength" | "endurance" | "focus" | "recovery" | "hydration"
+  description     String   @db.Text
+  benefits        String[]
+
+  dosageMin       Float
+  dosageMax       Float
+  dosageUnit      String   // "mg" | "g"
+
+  scienceRating   Int      // 1-5
+  caffeineContent Int?     // mg (for caffeine-containing ingredients)
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([category])
+}
